@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>人机中国象棋</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:"微软雅黑",sans-serif}
+body{background:#f7e8c8;display:flex;flex-direction:column;align-items:center;padding:10px}
+h2{color:#8b0000;margin:8px 0}
+#tip{font-size:16px;margin-bottom:8px;height:24px;color:#222}
+.chessbox{position:relative;width:440px;height:490px;background:#deb887;border:2px solid #663300}
+/* 棋盘线条 */
+.heng,.shu{position:absolute;background:#663300}
+.heng{width:400px;height:2px;left:20px}
+.shu{height:450px;width:2px;top:20px}
+/* 楚河汉界 */
+.border-text{position:absolute;top:220px;width:400px;text-align:center;font-size:22px;color:#663300;letter-spacing:35px}
+/* 棋子 */
+.chess{
+    width:44px;height:44px;border-radius:50%;
+    position:absolute;text-align:center;line-height:44px;
+    font-size:22px;font-weight:bold;cursor:pointer;
+    border:2px solid #333;background:#fff
+}
+.red{color:#c41e3a}
+.black{color:#111}
+.selected{box-shadow:0 0 0 3px #06f}
+.move-point{
+    width:16px;height:16px;border-radius:50%;
+    background:rgba(0,80,220,0.4);position:absolute;
+}
+</style>
+</head>
+<body>
+<h2>人机对战 · 中国象棋</h2>
+<div id="tip">红方先行，请走棋</div>
+<div class="chessbox" id="board"></div>
+
+<script>
+// 棋盘坐标 0~8横向，0~9纵向
+const size = 44;
+const offsetX = 20;
+const offsetY = 20;
+// 初始棋盘布局，R红 B黑
+const initMap = [
+['b车','b马','b象','b士','b将','b士','b象','b马','b车'],
+['','','','','','','','',''],
+['','b炮','','','','','','b炮',''],
+['b卒','','b卒','','b卒','','b卒','','b卒'],
+['','','','','','','','',''],
+['','','','','','','','',''],
+['r兵','','r兵','','r兵','','r兵','','r兵'],
+['','r炮','','','','','','r炮',''],
+['','','','','','','','',''],
+['r车','r马','r相','r士','r帅','r士','r相','r马','r车']
+];
+let map = JSON.parse(JSON.stringify(initMap));
+let select = null;
+let isRedTurn = true;
+let gameOver = false;
+const boardDom = document.getElementById('board');
+const tipDom = document.getElementById('tip');
+
+// 绘制棋盘线条
+function drawLine(){
+    //横线
+    for(let y=0;y<10;y++){
+        let div=document.createElement('div');
+        div.className='heng';
+        div.style.top = offsetY+y*size+'px';
+        boardDom.appendChild(div);
+    }
+    //竖线
+    for(let x=0;x<9;x++){
+        let div=document.createElement('div');
+        div.className='shu';
+        div.style.left = offsetX+x*size+'px';
+        boardDom.appendChild(div);
+    }
+    //楚河汉界
+    let text=document.createElement('div');
+    text.className='border-text';
+    text.innerText='楚河    汉界';
+    boardDom.appendChild(text);
+}
+
+// 文字转换
+function getName(str){
+    const dict={
+        'r车':'车','r马':'马','r相':'相','r士':'士','r帅':'帅','r炮':'炮','r兵':'兵',
+        'b车':'车','b马':'马','b象':'象','b士':'士','b将':'将','b炮':'炮','b卒':'卒'
+    }
+    return dict[str];
+}
+
+// 渲染全部棋子
+function render(){
+    document.querySelectorAll('.chess,.move-point').forEach(e=>e.remove());
+    for(let y=0;y<10;y++){
+        for(let x=0;x<9;x++){
+            let ch = map[y][x];
+            if(!ch)continue;
+            let div=document.createElement('div');
+            div.className='chess '+(ch[0]==='r'?'red':'black');
+            div.innerText = getName(ch);
+            div.style.left = offsetX+x*size+'px';
+            div.style.top = offsetY+y*size+'px';
+            div.dataset.x=x;div.dataset.y=y;
+            if(select && select.x===x && select.y===y) div.classList.add('selected');
+            div.onclick=()=>clickChess(x,y);
+            boardDom.appendChild(div);
+        }
+    }
+    //渲染可走点
+    if(select){
+        let moves = getMoves(select.x,select.y);
+        moves.forEach(m=>{
+            let dot=document.createElement('div');
+            dot.className='move-point';
+            dot.style.left = offsetX+m.x*size+14+'px';
+            dot.style.top = offsetY+m.y*size+14+'px';
+            dot.onclick=()=>move(select.x,select.y,m.x,m.y);
+            boardDom.appendChild(dot);
+        })
+    }
+}
+
+// 点击棋子
+function clickChess(x,y){
+    if(gameOver)return;
+    let ch = map[y][x];
+    let side = ch?ch[0]:'';
+    let mySide = isRedTurn?'r':'b';
+    // 选中自己棋子
+    if(ch && side===mySide){
+        select={x,y};
+        render();
+        return;
+    }
+    // 移动到目标位置
+    if(select){
+        move(select.x,select.y,x,y);
+    }
+}
+
+// 移动棋子
+function move(sx,sy,tx,ty){
+    let moves = getMoves(sx,sy);
+    let can = moves.some(m=>m.x===tx&&m.y===ty);
+    if(!can)return;
+    //吃子
+    map[ty][tx] = map[sy][sx];
+    map[sy][sx] = '';
+    select=null;
+    //判断胜负
+    if(map.some(row=>row.includes('r帅'))===false){
+        gameOver=true;tipDom.innerText+' 黑方胜利！';render();return;
+    }
+    if(map.some(row=>row.includes('b将'))===false){
+        gameOver=true;tipDom.innerText=' 红方胜利！';render();return;
+    }
+    //切换回合
+    isRedTurn = !isRedTurn;
+    if(isRedTurn){
+        tipDom.innerText='红方走棋';
+        render();
+    }else{
+        tipDom.innerText='电脑思考中...';
+        render();
+        setTimeout(aiPlay,600); //电脑AI落子
+    }
+}
+
+// 得到某个棋子所有合法走法（简易规则）
+function getMoves(x,y){
+    let ch = map[y][x];
+    let side = ch[0];
+    let type = ch.slice(1);
+    let res=[];
+    const hasEnemy=(nx,ny)=>map[ny][nx]&&map[ny][nx][0]!==side;
+    const empty=(nx,ny)=>!map[ny][nx];
+
+    switch(type){
+        case '帅':case '将':{
+            const dir=[[-1,0],[1,0],[0,-1],[0,1]];
+            for(let [dx,dy] of dir){
+                let nx=x+dx,ny=y+dy;
+                if(nx>=0&&nx<=8&&ny>=0&&ny<=9){
+                    //九宫限制
+                    if(side==='r'){
+                        if(nx<3||nx>5||ny<7)continue;
+                    }else{
+                        if(nx<3||nx>5||ny>2)continue;
+                    }
+                    if(empty(nx,ny)||hasEnemy(nx,ny)) res.push({x:nx,y:ny});
+                }
+            }
+            //将帅对面
+            let faceX=null;
+            if(side==='r'){
+                for(let ty=0;ty<=2;ty++) if(map[ty][x]==='b将') faceX=x;
+            }else{
+                for(let ty=7;ty<=9;ty++) if(map[ty][x]==='r帅') faceX=x;
+            }
+            if(faceX!==null){
+                let block=false;
+                let miny=Math.min(y,side==='r'?0:7);
+                let maxy=Math.max(y,side==='r'?2:9);
+                for(let ly=miny+1;ly<maxy;ly++){
+                    if(map[ly][faceX]){block=true;break;}
+                }
+                if(!block) res.push({x:faceX,y:side==='r'?0:9});
+            }
+            break;
+        }
+        case '士':{
+            const dir=[[-1,-1],[1,-1],[-1,1],[1,1]];
+            for(let [dx,dy] of dir){
+                let nx=x+dx,ny=y+dy;
+                if(nx<0||nx>8||ny<0||ny>9)continue;
+                if(side==='r'){
+                    if(nx<3||nx>5||ny<7)continue;
+                }else{
+                    if(nx<3||nx>5||ny>2)continue;
+                }
+                if(empty(nx,ny)||hasEnemy(nx,ny)) res.push({x:nx,y:ny});
+            }
+            break;
+        }
+        case '相':case '象':{
+            const dir=[[-2,-2],[2,-2],[-2,2],[2,2]];
+            const eye=[[-1,-1],[1,-1],[-1,1],[1,1]];
+            for(let i=0;i<4;i++){
+                let dx=dir[i][0],dy=dir[i][1];
+                let ex=eye[i][0],ey=eye[i][1];
+                let nx=x+dx,ny=y+dy;
+                let exx=x+ex,eyy=y+ey;
+                if(nx<0||nx>8||ny<0||ny>9)continue;
+                //不能过河
+                if(side==='r'&&ny<=4)continue;
+                if(side==='b'&&ny>=5)continue;
+                if(map[eyy][exx])continue; //塞象眼
+                if(empty(nx,ny)||hasEnemy(nx,ny)) res.push({x:nx,y:ny});
+            }
+            break;
+        }
+        case '马':{
+            const steps=[
+                {d:[-1,-2],e:[0,-1]},{d:[1,-2],e:[0,-1]},
+                {d:[-1,2],e:[0,1]},{d:[1,2],e:[0,1]},
+                {d:[-2,-1],e:[-1,0]},{d:[-2,1],e:[-1,0]},
+                {d:[2,-1],e:[1,0]},{d:[2,1],e:[1,0]}
+            ];
+            for(let s of steps){
+                let nx=x+s.d[0],ny=y+s.d[1];
+                let ex=x+s.e[0],ey=y+s.e[1];
+                if(nx<0||nx>8||ny<0||ny>9)continue;
+                if(map[ey][ex])continue; //蹩马腿
+                if(empty(nx,ny)||hasEnemy(nx,ny)) res.push({x:nx,y:ny});
+            }
+            break;
+        }
+        case '车':{
+            const dir=[[-1,0],[1,0],[0,-1],[0,1]];
+            for(let [dx,dy] of dir){
+                let nx=x+dx,ny=y+dy;
+                while(nx>=0&&nx<=8&&ny>=0&&ny<=9){
+                    if(empty(nx,ny)){
+                        res.push({x:nx,y:ny});
+                    }else{
+                        if(hasEnemy(nx,ny)) res.push({x:nx,y:ny});
+                        break;
+                    }
+                    nx+=dx;ny+=dy;
+                }
+            }
+            break;
+        }
+        case '炮':{
+            const dir=[[-1,0],[1,0],[0,-1],[0,1]];
+            for(let [dx,dy] of dir){
+                let nx=x+dx,ny=y+dy;
+                let jump=false;
+                while(nx>=0&&nx<=8&&ny>=0&&ny<=9){
+                    if(!jump){
+                        if(empty(nx,ny)){
+                            res.push({x:nx,y:ny});
+                        }else{
+                            jump=true;
+                        }
+                    }else{
+                        if(map[ny][nx]){
+                            if(hasEnemy(nx,ny)) res.push({x:nx,y:ny});
+                            break;
+                        }
+                    }
+                    nx+=dx;ny+=dy;
+                }
+            }
+            break;
+        }
+        case '兵':case '卒':{
+            let dir=[];
+            if(side==='r'){
+                dir.push([0,-1]);
+                if(y<=4){dir.push([-1,0],[1,0])}
+            }else{
+                dir.push([0,1]);
+                if(y>=5){dir.push([-1,0],[1,0])}
+            }
+            for(let [dx,dy] of dir){
+                let nx=x+dx,ny=y+dy;
+                if(nx>=0&&nx<=8&&ny>=0&&ny<=9){
+                    if(empty(nx,ny)||hasEnemy(nx,ny)) res.push({x:nx,y:ny});
+                }
+            }
+            break;
+        }
+    }
+    return res;
+}
+
+// 简易电脑AI（黑方）
+function aiPlay(){
+    if(gameOver)return;
+    let all = [];
+    //遍历所有黑棋
+    for(let y=0;y<10;y++){
+        for(let x=0;x<9;x++){
+            if(map[y][x][0]!=='b')continue;
+            let moves = getMoves(x,y);
+            moves.forEach(m=>{
+                all.push({sx:x,sy:y,tx:m.x,ty:m.y})
+            })
+        }
+    }
+    if(all.length===0){
+        tipDom.innerText='电脑无子可走，红方获胜';gameOver=true;render();return;
+    }
+    //简单随机落子，可后续升级AI难度
+    let rd = all[Math.floor(Math.random()*all.length)];
+    map[rd.ty][rd.tx] = map[rd.sy][rd.sx];
+    map[rd.sy][rd.sx] = '';
+
+    //胜负判断
+    if(map.some(row=>row.includes('r帅'))===false){
+        gameOver=true;tipDom.innerText='黑方胜利！';render();return;
+    }
+    isRedTurn=true;
+    tipDom.innerText='红方走棋';
+    render();
+}
+
+drawLine();
+render();
+</script>
+</body>
+</html>
